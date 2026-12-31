@@ -165,7 +165,7 @@ export default function App() {
           });
         }
       } catch (err) {
-        showToast(err.message || 'Relay unreachable. Is FastAPI running on port 8000?');
+        showToast(err.message || 'Relay unreachable. Is FastAPI running on port 8001?');
       }
     },
     [showToast]
