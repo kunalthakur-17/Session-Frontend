@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  CheckCheck,
   Clock,
   Copy,
   Eye,
@@ -9,9 +10,13 @@ import {
   Send,
   ShieldCheck,
   Trash2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { Avatar } from './Sidebar';
 import { shortSessionId } from '../lib/crypto';
+
+const QUICK_REACTIONS = ['👍', '❤️', '🔥', '😂', '👀'];
 
 const TTL_OPTIONS = [
   { label: 'Off', value: 0 },
@@ -43,13 +48,17 @@ export default function ChatWindow({
   peer,
   messages,
   ttlSeconds,
+  muted,
+  onToggleMute,
   onChangeTtl,
   onSendMessage,
+  onToggleReaction,
   onTyping,
   onClearConversation,
 }) {
   const [draft, setDraft] = useState('');
   const [copiedId, setCopiedId] = useState(false);
+  const [copiedMsgId, setCopiedMsgId] = useState(null);
   const [showCipherInspector, setShowCipherInspector] = useState(false);
   const [nowSec, setNowSec] = useState(() => Date.now() / 1000);
   const messagesEndRef = useRef(null);
@@ -164,6 +173,15 @@ export default function ChatWindow({
 
           <button
             type="button"
+            className={`icon-btn ${muted ? 'active' : ''}`}
+            title={muted ? 'Unmute incoming message sound' : 'Mute incoming message sound'}
+            onClick={onToggleMute}
+          >
+            {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+          </button>
+
+          <button
+            type="button"
             className={`icon-btn ${showCipherInspector ? 'active' : ''}`}
             title="Inspect raw encrypted envelope stored on backend"
             onClick={() => setShowCipherInspector((v) => !v)}
@@ -222,18 +240,90 @@ export default function ChatWindow({
           const remaining = formatRemaining(msg.expiresAt, nowSec);
           if (remaining === 'expired') return null;
 
+          const progressPct =
+            msg.expiresAt && msg.ttlSeconds
+              ? Math.max(0, Math.min(100, ((msg.expiresAt - nowSec) / msg.ttlSeconds) * 100))
+              : null;
+
+          const reactionEntries = Object.entries(msg.reactions || {}).filter(
+            ([, users]) => Array.isArray(users) && users.length > 0
+          );
+
           return (
             <div key={msg.id} className={`message-row ${isMine ? 'mine' : 'theirs'}`}>
-              <div className={`message-bubble ${msg.decryptionFailed ? 'decrypt-error' : ''}`}>
-                <p className="message-text">{msg.text}</p>
-                <div className="message-meta">
-                  {remaining && (
-                    <span className="expiry-pill">
-                      <Clock size={10} /> {remaining}
-                    </span>
+              <div className="message-wrap">
+                <div className={`message-bubble ${msg.decryptionFailed ? 'decrypt-error' : ''}`}>
+                  <p className="message-text">{msg.text}</p>
+                  <div className="message-meta">
+                    {remaining && (
+                      <span className="expiry-pill">
+                        <Clock size={10} /> {remaining}
+                      </span>
+                    )}
+                    <span>{formatClock(msg.timestamp)}</span>
+                    {isMine ? (
+                      msg.readAt ? (
+                        <CheckCheck size={12} className="accent-text" title="Read" />
+                      ) : (
+                        <Check size={12} title="Delivered to relay" />
+                      )
+                    ) : (
+                      <Lock size={10} />
+                    )}
+                  </div>
+                  {progressPct !== null && (
+                    <div className="ttl-progress-track">
+                      <div
+                        className="ttl-progress-fill"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
                   )}
-                  <span>{formatClock(msg.timestamp)}</span>
-                  <Lock size={10} />
+                </div>
+
+                {reactionEntries.length > 0 && (
+                  <div className={`reactions-row ${isMine ? 'mine' : 'theirs'}`}>
+                    {reactionEntries.map(([emoji, users]) => {
+                      const reactedByMe = users.includes(mySessionId);
+                      return (
+                        <button
+                          type="button"
+                          key={emoji}
+                          className={`reaction-chip ${reactedByMe ? 'active' : ''}`}
+                          onClick={() => onToggleReaction?.(msg.id, emoji)}
+                        >
+                          <span>{emoji}</span>
+                          <span>{users.length}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className={`message-actions ${isMine ? 'mine' : 'theirs'}`}>
+                  {QUICK_REACTIONS.map((emoji) => (
+                    <button
+                      type="button"
+                      key={emoji}
+                      className="quick-action-btn"
+                      title={`React ${emoji}`}
+                      onClick={() => onToggleReaction?.(msg.id, emoji)}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="quick-action-btn"
+                    title="Copy message"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(msg.text);
+                      setCopiedMsgId(msg.id);
+                      setTimeout(() => setCopiedMsgId(null), 1200);
+                    }}
+                  >
+                    {copiedMsgId === msg.id ? <Check size={12} className="accent-text" /> : <Copy size={12} />}
+                  </button>
                 </div>
               </div>
             </div>
