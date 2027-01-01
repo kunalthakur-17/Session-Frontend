@@ -35,6 +35,8 @@ async function request(path, options = {}) {
 export const api = {
   health: () => request('/api/health'),
 
+  stats: () => request('/api/stats'),
+
   registerAccount: ({ sessionId, displayName, boxPublicKey, signPublicKey }) =>
     request('/api/accounts', {
       method: 'POST',
@@ -61,6 +63,18 @@ export const api = {
         ttl_seconds: ttlSeconds || null,
         client_msg_id: clientMsgId || null,
       }),
+    }),
+
+  markMessageRead: (messageId, readerId) =>
+    request(`/api/messages/${encodeURIComponent(messageId)}/read`, {
+      method: 'POST',
+      body: JSON.stringify({ reader_id: readerId }),
+    }),
+
+  toggleReaction: (messageId, reactorId, emoji) =>
+    request(`/api/messages/${encodeURIComponent(messageId)}/reactions`, {
+      method: 'POST',
+      body: JSON.stringify({ reactor_id: reactorId, emoji }),
     }),
 
   getMessages: (sessionId, peerId = null) => {
