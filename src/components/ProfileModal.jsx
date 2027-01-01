@@ -1,6 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Copy, Eye, EyeOff, LogOut, ShieldCheck, X } from 'lucide-react';
 import { Avatar } from './Sidebar';
+
+function formatUptime(seconds) {
+  if (typeof seconds !== 'number') return '—';
+  if (seconds < 60) return `${Math.floor(seconds)}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+}
 
 export default function ProfileModal({ identity, serverStats, onUpdateName, onLogout, onClose }) {
   const [name, setName] = useState(identity.displayName || 'Anonymous');
@@ -8,6 +15,14 @@ export default function ProfileModal({ identity, serverStats, onUpdateName, onLo
   const [showPhrase, setShowPhrase] = useState(false);
   const [copiedPhrase, setCopiedPhrase] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const handleCopyId = async () => {
     await navigator.clipboard.writeText(identity.sessionId);
@@ -124,6 +139,28 @@ export default function ProfileModal({ identity, serverStats, onUpdateName, onLo
             <div>
               <strong>{serverStats.online_connections}</strong>
               <span>Live WS</span>
+            </div>
+            {typeof serverStats.uptime_seconds === 'number' && (
+              <div>
+                <strong>{formatUptime(serverStats.uptime_seconds)}</strong>
+                <span>Uptime</span>
+              </div>
+            )}
+            {typeof serverStats.purged_expired_envelopes === 'number' && (
+              <div>
+                <strong>{serverStats.purged_expired_envelopes}</strong>
+                <span>Purged</span>
+              </div>
+            )}
+            {serverStats.cipher_suite && (
+              <div>
+                <strong>X25519</strong>
+                <span>Cipher</span>
+              </div>
+            )}
+            <div>
+              <strong>None</strong>
+              <span>Email/Phone</span>
             </div>
           </div>
         )}
