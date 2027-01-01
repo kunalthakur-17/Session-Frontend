@@ -1,6 +1,8 @@
 import nacl from 'tweetnacl';
-import { decodeBase64, decodeUTF8, encodeBase64, encodeUTF8 } from 'tweetnacl-util';
-import { WORDLIST, WORD_INDEX } from './wordlist';
+import naclUtil from 'tweetnacl-util';
+import { WORDLIST, WORD_INDEX } from './wordlist.js';
+
+const { decodeBase64, decodeUTF8, encodeBase64, encodeUTF8 } = naclUtil;
 
 const SESSION_ID_REGEX = /^05[0-9a-fA-F]{64}$/;
 
