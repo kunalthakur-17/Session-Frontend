@@ -5,6 +5,7 @@ import ChatWindow from './components/ChatWindow';
 import ProfileModal from './components/ProfileModal';
 import { api, getWsUrl } from './lib/api';
 import { decryptMessage, encryptMessage, shortSessionId } from './lib/crypto';
+import { loadMuted, playMessageChime, saveMuted } from './lib/notifications';
 import {
   clearIdentity,
   loadContacts,
@@ -37,6 +38,8 @@ function decodeEnvelope(envelope, identity) {
     timestamp: envelope.timestamp,
     ttlSeconds: envelope.ttl_seconds,
     expiresAt: envelope.expires_at,
+    readAt: envelope.read_at || null,
+    reactions: envelope.reactions || {},
   };
 }
 
@@ -56,11 +59,14 @@ export default function App() {
   const [ttlSeconds, setTtlSeconds] = useState(0);
   const [showProfile, setShowProfile] = useState(false);
   const [serverStats, setServerStats] = useState(null);
+  const [muted, setMuted] = useState(() => loadMuted());
   const [toast, setToast] = useState('');
 
   const wsRef = useRef(null);
   const activePeerRef = useRef(activePeerId);
   activePeerRef.current = activePeerId;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -113,10 +119,15 @@ export default function App() {
 
   const refreshStats = useCallback(async () => {
     try {
-      const stats = await api.health();
+      const stats = await api.stats();
       setServerStats(stats);
     } catch {
-      // ignore
+      try {
+        const health = await api.health();
+        setServerStats(health);
+      } catch {
+        // ignore
+      }
     }
   }, []);
 
@@ -199,19 +210,35 @@ export default function App() {
               return [...prev, decoded];
             });
             ensureContact(decoded.peerId);
-            if (
-              decoded.senderId !== identity.sessionId &&
-              activePeerRef.current !== decoded.peerId
-            ) {
-              setUnreadMap((prev) => ({
-                ...prev,
-                [decoded.peerId]: (prev[decoded.peerId] || 0) + 1,
-              }));
+            if (decoded.senderId !== identity.sessionId) {
+              playMessageChime(mutedRef.current);
+              if (activePeerRef.current !== decoded.peerId) {
+                setUnreadMap((prev) => ({
+                  ...prev,
+                  [decoded.peerId]: (prev[decoded.peerId] || 0) + 1,
+                }));
+              } else {
+                api.markMessageRead(decoded.id, identity.sessionId).catch(() => {});
+              }
             }
             api
               .getAccount(decoded.peerId)
               .then((acc) => ensureContact(acc.session_id, acc.display_name))
               .catch(() => {});
+          } else if (data.type === 'read_receipt' && data.message_id) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === data.message_id ? { ...m, readAt: data.read_at } : m
+              )
+            );
+          } else if (data.type === 'reaction' && data.message_id) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === data.message_id
+                  ? { ...m, reactions: data.reactions || {} }
+                  : m
+              )
+            );
           } else if (data.type === 'typing' && data.from) {
             setTypingMap((prev) => ({
               ...prev,
@@ -304,6 +331,17 @@ export default function App() {
   const handleSelectPeer = (peerSessionId) => {
     setActivePeerId(peerSessionId);
     setUnreadMap((prev) => ({ ...prev, [peerSessionId]: 0 }));
+    if (identity) {
+      const unreadIncoming = messages.filter(
+        (m) =>
+          m.peerId === peerSessionId &&
+          m.recipientId === identity.sessionId &&
+          !m.readAt
+      );
+      for (const msg of unreadIncoming) {
+        api.markMessageRead(msg.id, identity.sessionId).catch(() => {});
+      }
+    }
   };
 
   const handleSendMessage = async (recipientId, text) => {
@@ -363,6 +401,28 @@ export default function App() {
     saveIdentity(updated);
     setIdentity(updated);
     showToast('Display name updated.');
+  };
+
+  const handleToggleReaction = async (messageId, emoji) => {
+    if (!identity) return;
+    try {
+      const updated = await api.toggleReaction(messageId, identity.sessionId, emoji);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId ? { ...m, reactions: updated.reactions || {} } : m
+        )
+      );
+    } catch (err) {
+      showToast(err.message || 'Could not toggle reaction.');
+    }
+  };
+
+  const handleToggleMute = () => {
+    setMuted((prev) => {
+      const next = !prev;
+      saveMuted(next);
+      return next;
+    });
   };
 
   const handleLogout = () => {
@@ -429,8 +489,11 @@ export default function App() {
         peer={activePeer}
         messages={activeMessages}
         ttlSeconds={ttlSeconds}
+        muted={muted}
+        onToggleMute={handleToggleMute}
         onChangeTtl={setTtlSeconds}
         onSendMessage={handleSendMessage}
+        onToggleReaction={handleToggleReaction}
         onTyping={handleTyping}
         onClearConversation={handleClearConversation}
       />
